@@ -49,6 +49,7 @@ t/35-utf8-cache.t
 t/36-process-magic.t
 t/37-internal-magic.t
 t/38-magic-allowlist.t
+t/39-xs-ext-magic.t
 t/dclone.t
 t/dump.pl
 t/tied.pl

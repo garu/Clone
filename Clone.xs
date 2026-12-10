@@ -576,35 +576,9 @@ clone_magic(SV * ref, SV * clone, HV* hseen, int rdepth, AV * weakrefs)
       int obj_cloned = 0;
       TRACEME(("magic type: %c\n", mg->mg_type));
 
-      /* PERL_MAGIC_ext: opaque XS data, handle before the mg_obj check
-       * since ext magic often has mg_obj == NULL (GH #27, GH #16) */
-      if (mg->mg_type == '~')
-      {
-#if defined(MGf_DUP) && defined(sv_magicext)
-        /* If the ext magic has a dup callback (e.g. Math::BigInt::GMP),
-         * clone it properly via sv_magicext + svt_dup.
-         * Otherwise skip it (e.g. DBI handles have no dup).
-         * Note: we check only for svt_dup presence, not MGf_DUP flag,
-         * because some older XS modules (e.g. Math::BigInt::GMP on
-         * Perl 5.22) provide svt_dup without setting MGf_DUP. (GH #76) */
-        if (mg->mg_virtual && mg->mg_virtual->svt_dup)
-        {
-          MAGIC *new_mg;
-          new_mg = sv_magicext(clone, mg->mg_obj,
-                               mg->mg_type, mg->mg_virtual,
-                               mg->mg_ptr, mg->mg_len);
-          new_mg->mg_flags |= MGf_DUP;
-          /* CLONE_PARAMS is NULL since we are not in a thread clone.
-           * Known callers (e.g. Math::BigInt::GMP) ignore it. */
-          mg->mg_virtual->svt_dup(aTHX_ new_mg, NULL);
-        }
-#endif
-        continue;
-      }
-
       /* Allowlist: copy only magic whose obj/ptr/len are plain data.
        * Anything else (caches, process or interpreter state, internal
-       * pointers, threads::shared 'n'/'N') is dropped from the clone. */
+       * pointers, XS extension data '~', threads::shared) is dropped. */
       switch (mg->mg_type)
       {
         case PERL_MAGIC_tied:

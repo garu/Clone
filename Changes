@@ -14,6 +14,9 @@ Revision history for Perl module Clone
   - a clone of @ISA is a plain array
   - fix: pos() of a cloned string now matches the original, also after
     a zero-length match
+  - fix: clone no longer copies the internal data of XS extension
+    objects; such objects (e.g. Math::BigInt::GMP) are cloned without
+    it, so use the class's copy method or Storable's dclone for them
   - fix: stop using the 5.10 defined-or operator (//) in t/16 and t/17,
     which made both files fail to compile on threaded perl 5.8 (GH #162)
   - test: add t/33-perl58-syntax.t, a static check guarding shipped
