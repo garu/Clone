@@ -567,7 +567,6 @@ static int
 clone_magic(SV * ref, SV * clone, HV* hseen, int rdepth, AV * weakrefs)
 {
     MAGIC* mg;
-    int has_qr = 0;
     int magic_ref = 0;
 
     for (mg = SvMAGIC(ref); mg; mg = mg->mg_moremagic)
@@ -617,8 +616,13 @@ clone_magic(SV * ref, SV * clone, HV* hseen, int rdepth, AV * weakrefs)
           switch (mg->mg_type)
           {
             case 'r':	/* PERL_MAGIC_qr  */
+#if PERL_VERSION < 11
+              /* mg_obj is a REGEXP* that sv_magic() does not reference: take
+               * one here; the kept vtable releases it when the clone is freed. */
+              { REGEXP *rx = (REGEXP *) mg->mg_obj; obj = (SV *) ReREFCNT_inc(rx); }
+#else
               obj = mg->mg_obj;
-              has_qr = 1;
+#endif
               break;
             case 't':	/* PERL_MAGIC_taint */
               continue; /* resumes the outer magic iteration loop */
@@ -667,10 +671,6 @@ clone_magic(SV * ref, SV * clone, HV* hseen, int rdepth, AV * weakrefs)
         }
       }
     }
-    /* Null the qr vtable -- avoid mg_find traversal if we already know */
-    if (has_qr && (mg = mg_find(clone, 'r')))
-      mg->mg_virtual = (MGVTBL *) NULL;
-
     return magic_ref;
 }
 
