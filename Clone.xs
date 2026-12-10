@@ -560,10 +560,9 @@ rv_clone_iterative(SV * ref, HV* hseen, int rdepth, AV * weakrefs)
     return result;
 }
 
-/* Clone all magic entries from ref onto clone.
- * Returns the number of tie-magic entries cloned; the caller uses this
- * to decide whether to skip direct HV/AV element iteration (tied
- * containers are managed entirely by their tie magic). */
+/* Copy the allowlisted magic entries of ref onto clone.  Returns the
+ * number of tie-magic entries copied: the caller then skips element
+ * iteration, as a tied container's data lives behind its tie. */
 static int
 clone_magic(SV * ref, SV * clone, HV* hseen, int rdepth, AV * weakrefs)
 {
@@ -603,48 +602,26 @@ clone_magic(SV * ref, SV * clone, HV* hseen, int rdepth, AV * weakrefs)
         continue;
       }
 
-      /* threads::shared uses tie magic ('P') with a threads::shared::tie
-       * object, and shared_scalar magic ('n'/'N') for scalars.
-       * Cloning these produces invalid tie objects that crash on access.
-       * Strip the sharing magic so hv_clone/av_clone can iterate through
-       * the tie to read the actual data. (GH #18) */
-      if (mg->mg_type == PERL_MAGIC_shared_scalar
-          || mg->mg_type == PERL_MAGIC_shared)
-        continue;
+      /* Allowlist: copy only magic whose obj/ptr/len are plain data.
+       * Anything else (caches, process or interpreter state, internal
+       * pointers, threads::shared 'n'/'N') is dropped from the clone. */
+      switch (mg->mg_type)
+      {
+        case PERL_MAGIC_tied:
+        case PERL_MAGIC_tiedelem:
+        case PERL_MAGIC_tiedscalar:
+        case PERL_MAGIC_qr:
+        case PERL_MAGIC_taint:
+        case PERL_MAGIC_vstring:
+        case PERL_MAGIC_regex_global:
+        case PERL_MAGIC_uvar:
+          break;
+        default:
+          continue;
+      }
 
-      /* utf8 length/offset cache: mg_ptr is a fixed array, not an
-       * mg_len-byte name; perl rebuilds it on demand. */
-      if (mg->mg_type == PERL_MAGIC_utf8)
-        continue;
-
-      /* env/sig/special-variable magic binds the SV to process state;
-       * the clone keeps the values only. */
-      if (mg->mg_type == PERL_MAGIC_env
-          || mg->mg_type == PERL_MAGIC_envelem
-          || mg->mg_type == PERL_MAGIC_sig
-          || mg->mg_type == PERL_MAGIC_sigelem
-          || mg->mg_type == PERL_MAGIC_sv)
-        continue;
-
-      /* Overload table (mg_ptr is an AMT owning CV refs) and @-/@+
-       * (mg_obj is a paren number, not an SV): perl-internal, never copied. */
-#ifdef PERL_MAGIC_overload_table
-      if (mg->mg_type == PERL_MAGIC_overload_table)
-        continue;
-#endif
-#if defined(PERL_MAGIC_regdata) && defined(PERL_MAGIC_regdatum)
-      if (mg->mg_type == PERL_MAGIC_regdata
-          || mg->mg_type == PERL_MAGIC_regdatum)
-        continue;
-#endif
-
-      /* Validate the mg_ptr *before* cloning the
-       * mg_obj.  None of this depends on the clone, and the
-       * "Unsupported magic_ptr clone" croak below longjmps past every
-       * active frame: were the obj cloned first, its only reference
-       * would be this C local and the whole cloned sub-graph would be
-       * orphaned.  Doing the validation first closes that window
-       * instead of guarding it. */
+      /* Validate mg_ptr before cloning mg_obj: the croak below would
+       * otherwise orphan the cloned obj, held only by a C local. */
       { /* clone the mg_ptr pv */
         char *mg_ptr = mg->mg_ptr; /* default */
         U32 obj_rc;
@@ -670,8 +647,6 @@ clone_magic(SV * ref, SV * clone, HV* hseen, int rdepth, AV * weakrefs)
               has_qr = 1;
               break;
             case 't':	/* PERL_MAGIC_taint */
-            case '<': /* PERL_MAGIC_backref */
-            case '@':  /* PERL_MAGIC_arylen_p */
               continue; /* resumes the outer magic iteration loop */
             case 'P': /* PERL_MAGIC_tied */
             case 'p': /* PERL_MAGIC_tiedelem */
@@ -699,20 +674,23 @@ clone_magic(SV * ref, SV * clone, HV* hseen, int rdepth, AV * weakrefs)
                  mg_ptr,
                  mg->mg_len);
 
-        /* sv_magic() usually takes its own SvREFCNT_inc on obj (setting
-         * MGf_REFCOUNTED), in which case the caller reference returned
-         * by sv_clone() must be released -- otherwise the cloned mg_obj
-         * leaks one refcount per clone (DESTROY never fires on the
-         * cloned tie object).
-         * But it stores mg_obj *unreferenced* in several cases: a
-         * self-referential obj, arylen ('#') / regdata ('D') /
-         * regdatum ('d') / symtab (':') magic, and glob-slot
-         * back-pointers.  That list has changed across perl releases,
-         * so instead of mirroring it here, observe whether the refcount
-         * actually went up.  Decrementing when perl took no reference
-         * would free an SV the magic still points at. */
+        /* Release the sv_clone() reference only if sv_magic() took its
+         * own: it stores a self-referential obj unreferenced. */
         if (obj_cloned && SvREFCNT(obj) > obj_rc)
           SvREFCNT_dec(obj);
+
+        /* pos() keeps its byte-offset and zero-length-match flags. */
+        if (mg->mg_type == PERL_MAGIC_regex_global) {
+          MAGIC *nmg = mg_find(clone, PERL_MAGIC_regex_global);
+          if (nmg) {
+#ifdef MGf_BYTES
+            nmg->mg_flags |= mg->mg_flags & MGf_BYTES;
+#endif
+#ifdef MGf_MINMATCH
+            nmg->mg_flags |= mg->mg_flags & MGf_MINMATCH;
+#endif
+          }
+        }
       }
     }
     /* Null the qr vtable -- avoid mg_find traversal if we already know */

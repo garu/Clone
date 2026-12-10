@@ -208,6 +208,11 @@ incremented). For DBI database handles, Clone skips opaque XS magic
 to avoid dangling pointers, but the resulting clone should not be used
 as a database handle.
 
+=item * @ISA Arrays
+
+A clone of an C<@ISA> array is a plain array: changing it does not
+change the inheritance of any class.
+
 =item * Code References
 
 Code references (subroutines) are cloned by reference, not by value.

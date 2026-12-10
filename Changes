@@ -9,6 +9,11 @@ Revision history for Perl module Clone
     of its value; tied special hashes (%+, %-, %!) stay tied
   - fix: cloning @-, @+ or an overloaded package stash no longer copies
     perl-internal magic
+  - fix: clone copies only the perl-internal magic it knows to be safe;
+    any other magic is left off the clone
+  - a clone of @ISA is a plain array
+  - fix: pos() of a cloned string now matches the original, also after
+    a zero-length match
   - fix: stop using the 5.10 defined-or operator (//) in t/16 and t/17,
     which made both files fail to compile on threaded perl 5.8 (GH #162)
   - test: add t/33-perl58-syntax.t, a static check guarding shipped
