@@ -7,6 +7,8 @@ Revision history for Perl module Clone
     plain data and no longer bound to the process
   - a clone of a scalar special variable such as $1 is now a snapshot
     of its value; tied special hashes (%+, %-, %!) stay tied
+  - fix: cloning @-, @+ or an overloaded package stash no longer copies
+    perl-internal magic
   - fix: stop using the 5.10 defined-or operator (//) in t/16 and t/17,
     which made both files fail to compile on threaded perl 5.8 (GH #162)
   - test: add t/33-perl58-syntax.t, a static check guarding shipped

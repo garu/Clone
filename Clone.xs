@@ -626,6 +626,18 @@ clone_magic(SV * ref, SV * clone, HV* hseen, int rdepth, AV * weakrefs)
           || mg->mg_type == PERL_MAGIC_sv)
         continue;
 
+      /* Overload table (mg_ptr is an AMT owning CV refs) and @-/@+
+       * (mg_obj is a paren number, not an SV): perl-internal, never copied. */
+#ifdef PERL_MAGIC_overload_table
+      if (mg->mg_type == PERL_MAGIC_overload_table)
+        continue;
+#endif
+#if defined(PERL_MAGIC_regdata) && defined(PERL_MAGIC_regdatum)
+      if (mg->mg_type == PERL_MAGIC_regdata
+          || mg->mg_type == PERL_MAGIC_regdatum)
+        continue;
+#endif
+
       /* Validate the mg_ptr *before* cloning the
        * mg_obj.  None of this depends on the clone, and the
        * "Unsupported magic_ptr clone" croak below longjmps past every
