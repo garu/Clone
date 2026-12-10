@@ -612,17 +612,18 @@ clone_magic(SV * ref, SV * clone, HV* hseen, int rdepth, AV * weakrefs)
           || mg->mg_type == PERL_MAGIC_shared)
         continue;
 
-      /* Validate (and, for utf8, copy) the mg_ptr *before* cloning the
+      /* utf8 length/offset cache: mg_ptr is a fixed array, not an
+       * mg_len-byte name; perl rebuilds it on demand. */
+      if (mg->mg_type == PERL_MAGIC_utf8)
+        continue;
+
+      /* Validate the mg_ptr *before* cloning the
        * mg_obj.  None of this depends on the clone, and the
        * "Unsupported magic_ptr clone" croak below longjmps past every
        * active frame: were the obj cloned first, its only reference
        * would be this C local and the whole cloned sub-graph would be
        * orphaned.  Doing the validation first closes that window
-       * instead of guarding it.
-       *
-       * The utf8 cache allocated here cannot leak through the switch's
-       * `continue` branches: those cover taint, backref, arylen_p and
-       * the threads::shared tie types, never PERL_MAGIC_utf8. */
+       * instead of guarding it. */
       { /* clone the mg_ptr pv */
         char *mg_ptr = mg->mg_ptr; /* default */
         U32 obj_rc;
@@ -634,13 +635,6 @@ clone_magic(SV * ref, SV * clone, HV* hseen, int rdepth, AV * weakrefs)
            * mg_ptr through.  (fixes 20-year-old memory leak) */
         } else if (mg->mg_len == HEf_SVKEY) {
           /* mg_ptr is an SV*; sv_magic() below will SvREFCNT_inc it */
-        } else if (mg->mg_len == -1 && mg->mg_type == PERL_MAGIC_utf8) { /* copy the cache */
-          if (mg->mg_ptr) {
-            STRLEN *cache;
-            Newxz(cache, PERL_MAGIC_UTF8_CACHESIZE * 2, STRLEN);
-            mg_ptr = (char *) cache;
-            Copy(mg->mg_ptr, mg_ptr, PERL_MAGIC_UTF8_CACHESIZE * 2, STRLEN);
-          }
         } else if ( mg->mg_ptr != NULL) {
           croak("Unsupported magic_ptr clone");
         }
