@@ -617,6 +617,15 @@ clone_magic(SV * ref, SV * clone, HV* hseen, int rdepth, AV * weakrefs)
       if (mg->mg_type == PERL_MAGIC_utf8)
         continue;
 
+      /* env/sig/special-variable magic binds the SV to process state;
+       * the clone keeps the values only. */
+      if (mg->mg_type == PERL_MAGIC_env
+          || mg->mg_type == PERL_MAGIC_envelem
+          || mg->mg_type == PERL_MAGIC_sig
+          || mg->mg_type == PERL_MAGIC_sigelem
+          || mg->mg_type == PERL_MAGIC_sv)
+        continue;
+
       /* Validate the mg_ptr *before* cloning the
        * mg_obj.  None of this depends on the clone, and the
        * "Unsupported magic_ptr clone" croak below longjmps past every
