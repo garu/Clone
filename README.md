@@ -1,6 +1,9 @@
 Clone - recursively copy Perl datatypes
 =======================================
 
+> **This repository has moved to https://github.com/cpan-authors/Clone.**
+> New releases, issues and pull requests live there. This copy is no longer maintained.
+
 [![Build Status](https://github.com/garu/Clone/actions/workflows/test.yml/badge.svg)](https://github.com/garu/Clone/actions/workflows/test.yml)
 [![CPAN version](https://badge.fury.io/pl/Clone.svg)](https://metacpan.org/pod/Clone)
 
