@@ -311,18 +311,23 @@ hv_store_cloned(HV *src, HV *dst, HV *hseen, int depth, int rdepth,
     hv_iterinit(src);
     while ((next = hv_iternext(src))) {
         I32 klen;
-        char *kpv = hv_iterkey(next, &klen);
+        char *kpv;
         SV *val = hv_iterval(src, next);
 
         val = q ? clone_elem(val, hseen, rdepth, weakrefs, q)
                 : sv_clone(val, hseen, recur, rdepth, weakrefs);
 
-        /* Use hv_iterkey + HeHASH to avoid allocating a mortal SV per key.
-         * Negate klen for UTF-8 keys per Perl API convention. */
-        if (HeKUTF8(next))
+        /* Read the key after the value: a tie's FETCH may rewrite it. */
+        kpv = hv_iterkey(next, &klen);
+
+        /* hv_iterkey + HeHASH avoid a mortal SV per key.  A key read through
+         * a tie is an SV (HEf_SVKEY) with no HEK flags or hash: HeUTF8 reads
+         * its flag from that SV, and hash 0 makes hv_store compute one. */
+        if (HeUTF8(next))
             klen = -klen;
         TRACEME(("clone item %.*s\n", (int)(klen > 0 ? klen : -klen), kpv));
-        hv_store(dst, kpv, klen, val, HeHASH(next));
+        hv_store(dst, kpv, klen, val,
+                 HeKLEN(next) == HEf_SVKEY ? 0 : HeHASH(next));
     }
 }
 

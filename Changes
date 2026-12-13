@@ -19,6 +19,9 @@ Revision history for Perl module Clone
     it, so use the class's copy method or Storable's dclone for them
   - fix: a cloned qr// no longer depends on the original on perl 5.10
     and older
+  - fix: keys of a cloned threads::shared hash, or of a tied hash
+    cloned past the recursion limit, keep their encoding; they were
+    stored with the wrong encoding (regression in 0.48_07)
   - fix: stop using the 5.10 defined-or operator (//) in t/16 and t/17,
     which made both files fail to compile on threaded perl 5.8 (GH #162)
   - test: add t/33-perl58-syntax.t, a static check guarding shipped
