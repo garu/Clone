@@ -234,7 +234,17 @@ clone_elem(SV *e, HV *hseen, int rdepth, AV *weakrefs, clone_queue *q)
          * skips the chain walk for a chain of length one. */
         if (referent
             && (SvTYPE(referent) == SVt_PVAV || SvTYPE(referent) == SVt_PVHV)) {
-            SV *new_rv = newRV_noinc(clone_shell(referent, hseen, q));
+            /* The RV itself may sit in several slots or be the target of
+             * a \$slot chain: track it so it stays one RV in the clone. */
+            int visible = (SvREFCNT(e) > 1) || SvMAGICAL(e);
+            SV **seen;
+            SV *new_rv;
+
+            if (visible && (seen = CLONE_FETCH(e)))
+                return SvREFCNT_inc(*seen);
+            new_rv = newRV_noinc(clone_shell(referent, hseen, q));
+            if (visible)
+                CLONE_STORE(e, new_rv);
             if (SvOBJECT(referent))
                 sv_bless(new_rv, SvSTASH(referent));
             if (SvWEAKREF(e))
@@ -822,7 +832,15 @@ sv_clone (SV * ref, HV* hseen, int depth, int rdepth, AV * weakrefs)
             case SVt_PVIV:
             case SVt_PVNV:
             case SVt_PVMG:
-                return newSVsv(ref);
+                /* A scalar reachable from several slots is cloned once and
+                 * shared in the clone, under the recursive path's rule. */
+                visible = (SvREFCNT(ref) > 1) || SvMAGICAL(ref);
+                if (visible && (seen = CLONE_FETCH(ref)))
+                    return SvREFCNT_inc(*seen);
+                clone = newSVsv(ref);
+                if (visible)
+                    CLONE_STORE(ref, clone);
+                return clone;
             default:
                 break;
         }

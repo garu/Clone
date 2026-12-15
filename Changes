@@ -13,6 +13,11 @@ Revision history for Perl module Clone
     walked directly (past the recursion limit, or threads::shared) now
     has all its NEXTKEYs run before its FETCHes. Found by Anthropic's
     OSS Scanner (ANT-2026-PSHJFVG5)
+  - security: fix CVE-2026-151080 (GHSA-rpvp-qxxm-wh63): past the depth
+    limit, a scalar held in several slots is cloned once and shared in
+    the clone, as below the limit; it was copied once per slot,
+    exhausting memory. Found by Anthropic's OSS Scanner
+    (ANT-2026-P2R3NR4S)
 
 0.52 2026-12-14 atoomic
   - security: fix CVE-2026-149919 (GHSA-2xg3-wx6v-w2jp): clone copied
