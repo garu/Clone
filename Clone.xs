@@ -101,6 +101,7 @@ static void av_store_cloned(AV *, AV *, HV *, int, int, AV *, clone_queue *);
 static SV *clone_container_iterative(SV *, HV *, int, AV *);
 static SV *rv_clone_chain(SV *, HV *, int, AV *, clone_queue *);
 static SV *rv_clone_iterative(SV *, HV *, int, AV *);
+static SV *clone_elem(SV *, HV *, int, AV *, clone_queue *);
 static int clone_magic(SV *, SV *, HV *, int, AV *);
 
 #ifdef DEBUG_CLONE
@@ -147,6 +148,48 @@ seen_key(SV *sv)
   if (mg && mg->mg_ptr && mg->mg_virtual && mg->mg_virtual->svt_set)
     return (SV *) mg->mg_ptr;
   return sv;
+}
+
+/* A threads::shared element proxy writes through to shared data it does
+ * not keep alive: return a mortal copy of its value to clone instead.  A
+ * shared scalar is read first, so that SvROK reflects its current value. */
+static SV *
+shared_value(SV *sv)
+{
+  MAGIC *mg;
+
+  if (!SvMAGICAL(sv))
+    return sv;
+
+  for (mg = SvMAGIC(sv); mg; mg = mg->mg_moremagic)
+    if ((mg->mg_type == PERL_MAGIC_tiedelem
+         || mg->mg_type == PERL_MAGIC_tiedscalar)
+        && is_threads_shared_tie(mg->mg_obj))
+      return sv_2mortal(newSVsv(sv));
+
+  if (SvTYPE(sv) < SVt_PVAV && seen_key(sv) != sv)
+    mg_get(sv);
+  return sv;
+}
+
+/* Clone the threads::shared element proxy `elem` through `val`, the copy
+ * of its value from shared_value(), and record the clone under the
+ * element's key, so that two references to one element give one clone. */
+static SV *
+shared_elem_clone(SV *elem, SV *val, HV *hseen, int depth, int rdepth,
+                  AV *weakrefs, clone_queue *q)
+{
+  SV *key = seen_key(elem);
+  SV **seen;
+  SV *clone;
+
+  if ((seen = CLONE_FETCH(key)))
+    return SvREFCNT_inc(*seen);
+
+  clone = q ? clone_elem(val, hseen, rdepth, weakrefs, q)
+            : sv_clone(val, hseen, depth, rdepth, weakrefs);
+  CLONE_STORE(key, clone);
+  return clone;
 }
 
 static SV *
@@ -248,8 +291,14 @@ clone_shell(SV *ref, HV *hseen, clone_queue *q)
 static SV *
 clone_elem(SV *e, HV *hseen, int rdepth, AV *weakrefs, clone_queue *q)
 {
+    SV *val;
+
     if (!e)
         return NULL;
+
+    val = shared_value(e);
+    if (val != e)
+        return shared_elem_clone(e, val, hseen, -1, rdepth, weakrefs, q);
 
     if (SvROK(e)) {
         SV *referent = SvRV(e);
@@ -506,6 +555,7 @@ rv_clone_chain(SV * ref, HV* hseen, int rdepth, AV * weakrefs, clone_queue *q)
     SV *leaf_clone;
     SV *result;
     SV **seen;
+    SV *elem_key;	/* key of a shared element whose value is `current` */
     I32 i;
 
     if (!ref || !SvROK(ref)) return NULL;
@@ -537,6 +587,7 @@ rv_clone_chain(SV * ref, HV* hseen, int rdepth, AV * weakrefs, clone_queue *q)
      * before adding the wrapper would hand a bare HV/AV back to a caller
      * expecting an RV ("Bizarre copy of HASH"). */
     leaf_clone = NULL;
+    elem_key = NULL;
     current = ref;
     while (current && SvROK(current)) {
         SV **already;
@@ -562,9 +613,25 @@ rv_clone_chain(SV * ref, HV* hseen, int rdepth, AV * weakrefs, clone_queue *q)
          * on -- hseen is released during unwinding, nothing else is. */
         placeholder = newRV_noinc(newSV(0));
         CLONE_STORE(key, placeholder);
+        if (elem_key) {
+            CLONE_STORE(elem_key, placeholder);
+            elem_key = NULL;
+        }
         SvREFCNT_dec(placeholder);
 
         current = SvRV(current);
+        if (current) {
+            /* \$shared[0]: carry on with a copy of the element's value. */
+            SV *val = shared_value(current);
+            if (val != current) {
+                elem_key = seen_key(current);
+                if ((already = CLONE_FETCH(elem_key))) {
+                    leaf_clone = SvREFCNT_inc(*already);
+                    break;
+                }
+                current = val;
+            }
+        }
     }
 
     /* If we did not hit a cached referent above, current is now the non-RV
@@ -612,6 +679,8 @@ rv_clone_chain(SV * ref, HV* hseen, int rdepth, AV * weakrefs, clone_queue *q)
      * than returning the original and leaving hseen inconsistent. */
     if (!leaf_clone)
         leaf_clone = newSV(0);
+    if (elem_key && !CLONE_FETCH(elem_key))
+        CLONE_STORE(elem_key, leaf_clone);
 
     /* Rebuild the RV chain from the bottom up by retargeting each link's
      * placeholder at the clone below it.  Retargeting rather than building
@@ -808,12 +877,17 @@ sv_clone (SV * ref, HV* hseen, int depth, int rdepth, AV * weakrefs)
 {
     SV *clone;
     SV *key;
+    SV *val;
     SV **seen = NULL;
     UV visible;
     int magic_ref = 0;
 
     if (!ref)
         return NULL;
+
+    val = shared_value(ref);
+    if (val != ref)
+        return shared_elem_clone(ref, val, hseen, depth, rdepth, weakrefs, NULL);
 
     rdepth++;
 
@@ -918,28 +992,6 @@ sv_clone (SV * ref, HV* hseen, int depth, int rdepth, AV * weakrefs)
       TRACEME(("fetch ref (0x%" UVxf ")\n", PTR2UV(ref)));
       return SvREFCNT_inc(*seen);
     }
-
-  /* threads::shared tiedelem PVLVs are proxies to shared data.
-   * They would normally be returned by SvREFCNT_inc (like other PVLVs),
-   * but that shares the proxy — mutations go back to the shared var.
-   * Copy through magic to get a plain unshared value. (GH #18) */
-  if (SvTYPE(ref) == SVt_PVLV && SvMAGICAL(ref))
-  {
-    MAGIC *mg;
-    for (mg = SvMAGIC(ref); mg; mg = mg->mg_moremagic)
-    {
-      if ((mg->mg_type == PERL_MAGIC_tiedelem
-           || mg->mg_type == PERL_MAGIC_tiedscalar)
-          && is_threads_shared_tie(mg->mg_obj))
-      {
-        TRACEME(("threads::shared tiedelem PVLV — copy value\n"));
-        clone = newSVsv(ref);
-        if (visible && ref != clone)
-          CLONE_STORE(key, clone);
-        return clone;
-      }
-    }
-  }
 
   TRACEME(("switch: (0x%" UVxf ")\n", PTR2UV(ref)));
   switch (SvTYPE (ref))

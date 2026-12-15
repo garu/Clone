@@ -1,6 +1,12 @@
 Revision history for Perl module Clone
 
 0.53 (unreleased)
+  - security: fix CVE-2026-151077 (GHSA-q3r2-g229-9gcc): a hash, array
+    or object held in a threads::shared array, or a shared element
+    passed to clone() directly, is cloned instead of aliased to the
+    shared original; past the recursion limit the clone no longer reads
+    or writes a freed shared array. Found by Anthropic's OSS Scanner
+    (ANT-2026-VGORSPPF)
   - security: fix CVE-2026-151078 (GHSA-38q2-qch7-jfhq): a tied FETCH
     that freed data already cloned let new data reuse its address and
     get the wrong clone, or one of another type, or freed a container
