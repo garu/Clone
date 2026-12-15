@@ -21,8 +21,9 @@ local $SIG{ALRM} = sub { die "clone() did not return\n" };
 # --- FETCH replaces the contents of the hash being cloned ---
 {
     package Reload;
+    our $on;    # set only around clone(): reading the copy runs FETCH too
     sub TIESCALAR { my ($class, $h) = @_; bless { h => $h }, $class }
-    sub FETCH     { %{ $_[0]{h} } = (id => 7, name => 'Ann'); 'loaded' }
+    sub FETCH     { %{ $_[0]{h} } = (id => 7, name => 'Ann') if $on; 'loaded' }
 }
 for my $len (16, 200_000) {
     # Built at run time, so no other copy keeps the shared key alive.
@@ -30,7 +31,9 @@ for my $len (16, 200_000) {
     my $h = {};
     tie $h->{$key}, 'Reload', $h;
 
+    $Reload::on = 1;
     my $copy = clone($h);
+    $Reload::on = 0;
     is_deeply([ keys %$copy ], [$key], "replaced hash, $len-byte key: own key kept");
     is($copy->{$key}, 'loaded', "replaced hash, $len-byte key: own value kept");
 }
@@ -38,15 +41,22 @@ for my $len (16, 200_000) {
 # --- FETCH deletes its own entry and lists the hash ---
 {
     package DropSelf;
+    our $on;    # set only around clone(): reading the copy runs FETCH too
     sub TIESCALAR { my ($class, $h, $k) = @_; bless { h => $h, k => $k }, $class }
-    sub FETCH     { my $s = shift; delete $s->{h}{ $s->{k} }; my @k = keys %{ $s->{h} }; 'gone' }
+    sub FETCH {
+        my $s = shift;
+        if ($on) { delete $s->{h}{ $s->{k} }; my @k = keys %{ $s->{h} } }
+        'gone';
+    }
 }
 {
     my $h = { map { ("plain$_" => $_) } 1 .. 5 };
     my @tied = map { 'tied' . join('', map { chr(97 + $_) } 0 .. 20) . $_ } 1 .. 5;
     tie $h->{$_}, 'DropSelf', $h, $_ for @tied;
 
+    $DropSelf::on = 1;
     my $copy = clone($h);
+    $DropSelf::on = 0;
     is_deeply([ sort keys %$copy ], [ sort((map { "plain$_" } 1 .. 5), @tied) ],
         'entries deleted by FETCH: every key kept');
     is(scalar(grep { $copy->{$_} eq 'gone' } @tied), 5,
