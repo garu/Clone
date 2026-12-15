@@ -7,7 +7,7 @@
 use strict;
 use warnings;
 
-use Test::More tests => 11;
+use Test::More tests => 13;
 use Tie::Hash;
 use Clone qw(clone);
 
@@ -67,6 +67,28 @@ for my $len (16, 200_000) {
     is(scalar(keys %$copy), 21, 'each() in FETCH: no entry skipped');
 }
 
+# --- FETCH deletes the entry whose value is being cloned ---
+{
+    package DropParent;
+    sub TIESCALAR { bless {}, shift }
+    sub FETCH     { delete $main::outer->{a}; my @junk = map { [$_] } 1 .. 200; 'v' }
+}
+{
+    our $outer = { a => { t => undef, u => [1], v => [2] }, b => 1 };
+    tie $outer->{a}{t}, 'DropParent';
+
+    my $copy = clone($outer);
+    is_deeply([ sort keys %$copy ], [qw(a b)], 'value deleted under its clone: keys kept');
+    is_deeply([ sort keys %{ $copy->{a} } ], [qw(t u v)],
+        'value deleted under its clone: value cloned whole');
+    $outer = undef;
+}
+
+# The two cases below loop forever when broken; alarm cannot interrupt
+# that on Win32, so they are skipped there.
+SKIP: {
+skip 'alarm cannot stop a runaway clone on Win32', 4 if $^O eq 'MSWin32';
+
 # --- past MAX_DEPTH: FETCH resets the iterator with keys() ---
 {
     package Etag;
@@ -119,4 +141,5 @@ for my $len (16, 200_000) {
         'key1=v1,key2=v2,key3=v3,key4=v4',
         'tied hash listed by FETCH past MAX_DEPTH: pairs kept');
     $Listing::outer = undef;
+}
 }

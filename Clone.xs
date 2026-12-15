@@ -381,7 +381,8 @@ hv_store_cloned(HV *src, HV *dst, HV *hseen, int depth, int rdepth,
         SV *val = *slot;
 
         /* Release our hold while another owner keeps the value, so that
-         * sv_clone sees the reference count the source gave it. */
+         * sv_clone sees the source's reference count; sv_clone holds its
+         * source while cloning it, so a FETCH cannot free it under us. */
         if (SvREFCNT(val) > 1) {
             *slot = NULL;
             SvREFCNT_dec(val);
