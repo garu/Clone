@@ -55,6 +55,7 @@ t/41-shared-hash-utf8-keys.t
 t/43-recycled-address.t
 t/44-hash-changed-by-fetch.t
 t/45-deep-aliases.t
+t/46-croak-weakref.t
 t/dclone.t
 t/dump.pl
 t/tied.pl

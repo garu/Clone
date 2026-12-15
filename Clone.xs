@@ -1194,6 +1194,23 @@ sv_clone (SV * ref, HV* hseen, int depth, int rdepth, AV * weakrefs)
   return clone;
 }
 
+/* Weakens the references sv_clone() left strong and recorded (GH #15).
+ * Runs from the savestack, so a croak mid-clone weakens them too and the
+ * partial graph is freed; skips one a DESTROY already weakened. */
+static void
+clone_weaken_deferred(pTHX_ void *p)
+{
+    AV *weakrefs = (AV *) p;
+    I32 len = av_len(weakrefs);
+    I32 i;
+
+    for (i = 0; i <= len; i++) {
+        SV **svp = av_fetch(weakrefs, i, 0);
+        if (svp && *svp && SvROK(*svp) && !SvWEAKREF(*svp))
+            sv_rvweaken(*svp);
+    }
+}
+
 MODULE = Clone		PACKAGE = Clone
 
 PROTOTYPES: ENABLE
@@ -1217,29 +1234,17 @@ clone(self, depth=-1)
 	ENTER;
 	hseen = newHV();
 	weakrefs = newAV();
-	/* Register for automatic cleanup on scope exit.  If sv_clone()
-	 * or the weakening loop croaks, the longjmp would skip the
-	 * explicit SvREFCNT_dec below — SAVEFREESV ensures both are
-	 * freed during stack unwinding. */
+	/* Both are freed when this scope closes, by LEAVE or by the
+	 * unwinding of a croak inside sv_clone(). */
 	SAVEFREESV((SV *)hseen);
 	SAVEFREESV((SV *)weakrefs);
+	/* Registered after hseen and weakrefs, so the deferred weakening runs
+	 * on LEAVE or on a croak before either of them is freed. */
+	SAVEDESTRUCTOR_X(clone_weaken_deferred, weakrefs);
 	TRACEME(("ref = 0x%" UVxf "\n", PTR2UV(self)));
 	clone = sv_clone(self, hseen, depth, 0, weakrefs);
-	/* Now apply deferred weakening (GH #15).
-	 * All strong references in the clone graph are established,
-	 * so it is safe to weaken references without destroying referents. */
-	{
-	    I32 i;
-	    I32 len = av_len(weakrefs);
-	    for (i = 0; i <= len; i++) {
-	        SV **svp = av_fetch(weakrefs, i, 0);
-	        if (svp && *svp && SvROK(*svp)) {
-	            sv_rvweaken(*svp);
-	        }
-	    }
-	}
-	/* Frees hseen and weakrefs (and, on a croak, whatever clone
-	 * references were still in flight).  `clone` keeps the reference
+	/* Weakens the deferred references, then frees weakrefs and hseen (and,
+	 * on a croak, the clones still in flight).  `clone` keeps the reference
 	 * sv_clone() returned, and the rest of the graph hangs off it. */
 	LEAVE;
 	/* Cloning can run perl code (a tied FETCH, a DESTROY), and that
