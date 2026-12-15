@@ -1,6 +1,6 @@
 Revision history for Perl module Clone
 
-0.52 (unreleased)
+0.52 2026-12-14 atoomic
   - security: fix CVE-2026-149919 (GHSA-2xg3-wx6v-w2jp): clone copied
     perl-internal and XS extension magic to the clone, causing memory
     corruption (use-after-free, double free, out-of-bounds reads and
@@ -34,6 +34,12 @@ Revision history for Perl module Clone
     cloned past the recursion limit, keep their encoding; they were
     stored with the wrong encoding (regression in 0.48_07;
     CVE-2026-151076)
+  - fix: a croak in the middle of a clone (e.g. a tied FETCH that dies)
+    no longer leaks the part of the copy already built (GH #152)
+  - doc: the second argument of clone() limits the copy depth; it does
+    not raise the recursion limit, as the POD used to say (GH #160)
+  - doc: the repository and bug tracker moved to
+    https://github.com/cpan-authors/Clone
   - fix: stop using the 5.10 defined-or operator (//) in t/16 and t/17,
     which made both files fail to compile on threaded perl 5.8 (GH #162)
   - test: add t/33-perl58-syntax.t, a static check guarding shipped
