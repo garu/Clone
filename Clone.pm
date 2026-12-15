@@ -208,6 +208,30 @@ incremented). For DBI database handles, Clone skips opaque XS magic
 to avoid dangling pointers, but the resulting clone should not be used
 as a database handle.
 
+=item * Objects Backed by XS Data
+
+Some XS classes keep their data outside Perl, and Clone cannot copy it:
+
+=over 4
+
+=item * Data in extension magic (for example Math::BigInt::GMP or
+HTTP::XSHeaders): the clone is a blessed copy of the Perl structure
+without that data, and methods called on it usually croak.
+
+=item * A C pointer stored in a blessed scalar (the C<T_PTROBJ> typemap,
+for example Compress::Raw::Zlib): the clone copies only the pointer
+value. Such objects must not be cloned with Clone.
+
+=back
+
+Use the class's own copy method (C<< $x->copy >>, C<< $h->clone >>), or
+L<Storable>'s C<dclone()> for classes that provide Storable hooks.
+
+=item * @ISA Arrays
+
+A clone of an C<@ISA> array is a plain array: changing it does not
+change the inheritance of any class.
+
 =item * Code References
 
 Code references (subroutines) are cloned by reference, not by value.

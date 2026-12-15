@@ -133,7 +133,7 @@ jobs:
       - name: Install test deps
         run: |
           cpanm --notest --installdeps --cpanfile .github/cpanfile.test --with-develop .
-          cpanm --notest DBD::SQLite DBI Class::DBI Math::BigInt::GMP 2>/dev/null || true
+          cpanm --notest DBD::SQLite DBI Class::DBI Math::BigInt::GMP HTTP::XSHeaders 2>/dev/null || true
       - run: perl Makefile.PL
       - run: make
       - run: make test

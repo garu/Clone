@@ -8,6 +8,7 @@ on 'test' => sub {
     recommends 'DBI';
     recommends 'Class::DBI';    
     recommends 'Math::BigInt::GMP';
+    recommends 'HTTP::XSHeaders';
 };
 
 on 'devel' => sub {

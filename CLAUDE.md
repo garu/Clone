@@ -34,7 +34,7 @@ t/                # 20 test files (00-cow.t through 19-dualvar.t)
 
 ### Magic handling (key gotchas)
 
-- **PERL_MAGIC_ext (`'~'`)**: dual behavior — skip for DBI handles (no `svt_dup`), clone for GMP objects (has `svt_dup`)
+- **Magic allowlist**: `clone_magic` copies only tie (`'P'`/`'p'`/`'q'`), qr, taint, vstring, pos and uvar magic; everything else, including PERL_MAGIC_ext (`'~'`, opaque XS data such as DBI or GMP), is left off the clone
 - **threads::shared**: strip tie magic (`'P'`) and shared_scalar magic (`'n'`/`'N'`) during clone
 - **PVLV (defelem)**: non-cloneable, just `SvREFCNT_inc` — except for shared tiedelem proxies which need special handling
 

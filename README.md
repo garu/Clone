@@ -138,6 +138,8 @@ Clone properly handles circular references, preventing infinite loops:
 
 * **Filehandles and IO Objects**: Filehandles and IO objects are cloned, but the underlying file descriptor is shared. Both the original and cloned filehandle will refer to the same file position. For DBI database handles and similar objects, Clone attempts to handle them safely, but behavior may vary depending on the object type.
 
+* **Objects Backed by XS Data**: Some XS classes keep their data outside Perl, and Clone cannot copy it. When the data is in extension magic (for example Math::BigInt::GMP or HTTP::XSHeaders), the clone is a blessed copy of the Perl structure without it, and methods called on it usually croak. When it is a C pointer stored in a blessed scalar (the `T_PTROBJ` typemap, for example Compress::Raw::Zlib), the clone copies only the pointer value: such objects must not be cloned with Clone. Use the class's own copy method (`$x->copy`, `$h->clone`), or Storable's `dclone()` for classes that provide Storable hooks.
+
 * **Code References**: Code references (subroutines) are cloned by reference, not by value. The cloned coderef points to the same subroutine as the original.
 
 * **Thread Safety**: Clone is not explicitly thread-safe. Use appropriate synchronization when cloning data structures across threads.
