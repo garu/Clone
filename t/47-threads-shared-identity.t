@@ -112,4 +112,27 @@ SKIP: {
     }
 }
 
+# clone() holds the private proxy it clones, never the shared variable
+# behind it: that one belongs to the shared interpreter.  A tied FETCH run
+# mid-clone reads the shared refcount after the shared hash is recorded.
+{
+    package Clone::Test::PeekRefcnt;
+    our ($target, @during);
+    sub TIESCALAR { bless {}, shift }
+    sub FETCH     { push @during, threads::shared::_refcnt($target); 1 }
+    sub STORE     { }
+}
+{
+    my $shared = shared_clone({ a => 1 });
+    $Clone::Test::PeekRefcnt::target = $shared;
+    tie my $peek, 'Clone::Test::PeekRefcnt';
+    my $before = threads::shared::_refcnt($shared);
+
+    clone([ $shared, $shared, \$peek ]);
+    is("@Clone::Test::PeekRefcnt::during", $before,
+        'shared refcount untouched while the clone runs');
+    is(threads::shared::_refcnt($shared), $before,
+        'shared refcount unchanged after the clone');
+}
+
 done_testing();

@@ -55,9 +55,12 @@ clone_keep_source(HV *hseen, SV *src)
     av_push(kept, SvREFCNT_inc_simple_NN(src));
 }
 
-#define CLONE_STORE(x,y)						\
+/* Record clone y under key x (from seen_key) and hold s, the SV cloned in this
+ * interpreter.  x may be a threads::shared SV owned by another interpreter:
+ * never take or drop a reference on it here. */
+#define CLONE_STORE(x,s,y)						\
 do {									\
-    clone_keep_source(hseen, (SV *) (x));				\
+    clone_keep_source(hseen, (SV *) (s));				\
     if (!hv_store(hseen, CLONE_KEY(x), PTRSIZE, SvREFCNT_inc(y), 0)) {	\
 	SvREFCNT_dec(y); /* Restore the refcount */			\
 	croak("Can't store clone in seen hash (hseen)");		\
@@ -68,7 +71,7 @@ do {									\
 	TRACEME(("clone = 0x%" UVxf "(%d)\n",				\
 		 PTR2UV(y), SvREFCNT(y)));				\
 	TRACEME(("ref = 0x%" UVxf "(%d)\n",				\
-		 PTR2UV(x), SvREFCNT(x)));				\
+		 PTR2UV(s), SvREFCNT(s)));				\
     }									\
 } while (0)
 
@@ -188,7 +191,7 @@ shared_elem_clone(SV *elem, SV *val, HV *hseen, int depth, int rdepth,
 
   clone = q ? clone_elem(val, hseen, rdepth, weakrefs, q)
             : sv_clone(val, hseen, depth, rdepth, weakrefs);
-  CLONE_STORE(key, clone);
+  CLONE_STORE(key, elem, clone);
   return clone;
 }
 
@@ -280,7 +283,7 @@ clone_shell(SV *ref, HV *hseen, clone_queue *q)
         return SvREFCNT_inc(*seen);
 
     clone = (SvTYPE(ref) == SVt_PVHV) ? (SV *) newHV() : (SV *) newAV();
-    CLONE_STORE(key, clone);
+    CLONE_STORE(key, ref, clone);
     clone_queue_push(q, ref, clone);
 
     return clone;
@@ -318,7 +321,7 @@ clone_elem(SV *e, HV *hseen, int rdepth, AV *weakrefs, clone_queue *q)
                 return SvREFCNT_inc(*seen);
             new_rv = newRV_noinc(clone_shell(referent, hseen, q));
             if (visible)
-                CLONE_STORE(e, new_rv);
+                CLONE_STORE(e, e, new_rv);
             if (SvOBJECT(referent))
                 sv_bless(new_rv, SvSTASH(referent));
             if (SvWEAKREF(e))
@@ -556,6 +559,7 @@ rv_clone_chain(SV * ref, HV* hseen, int rdepth, AV * weakrefs, clone_queue *q)
     SV *result;
     SV **seen;
     SV *elem_key;	/* key of a shared element whose value is `current` */
+    SV *elem_src = NULL;	/* the element proxy elem_key was read from */
     I32 i;
 
     if (!ref || !SvROK(ref)) return NULL;
@@ -612,9 +616,9 @@ rv_clone_chain(SV * ref, HV* hseen, int rdepth, AV * weakrefs, clone_queue *q)
          * chain if cloning croaked before the rebuild below could hand it
          * on -- hseen is released during unwinding, nothing else is. */
         placeholder = newRV_noinc(newSV(0));
-        CLONE_STORE(key, placeholder);
+        CLONE_STORE(key, current, placeholder);
         if (elem_key) {
-            CLONE_STORE(elem_key, placeholder);
+            CLONE_STORE(elem_key, elem_src, placeholder);
             elem_key = NULL;
         }
         SvREFCNT_dec(placeholder);
@@ -624,6 +628,7 @@ rv_clone_chain(SV * ref, HV* hseen, int rdepth, AV * weakrefs, clone_queue *q)
             /* \$shared[0]: carry on with a copy of the element's value. */
             SV *val = shared_value(current);
             if (val != current) {
+                elem_src = current;
                 elem_key = seen_key(current);
                 if ((already = CLONE_FETCH(elem_key))) {
                     leaf_clone = SvREFCNT_inc(*already);
@@ -667,7 +672,7 @@ rv_clone_chain(SV * ref, HV* hseen, int rdepth, AV * weakrefs, clone_queue *q)
                     default:
                         leaf_clone = newSVsv(current);
                         if ((SvREFCNT(current) > 1) || SvMAGICAL(current))
-                            CLONE_STORE(key, leaf_clone);
+                            CLONE_STORE(key, current, leaf_clone);
                         break;
                 }
             }
@@ -680,7 +685,7 @@ rv_clone_chain(SV * ref, HV* hseen, int rdepth, AV * weakrefs, clone_queue *q)
     if (!leaf_clone)
         leaf_clone = newSV(0);
     if (elem_key && !CLONE_FETCH(elem_key))
-        CLONE_STORE(elem_key, leaf_clone);
+        CLONE_STORE(elem_key, elem_src, leaf_clone);
 
     /* Rebuild the RV chain from the bottom up by retargeting each link's
      * placeholder at the clone below it.  Retargeting rather than building
@@ -943,7 +948,7 @@ sv_clone (SV * ref, HV* hseen, int depth, int rdepth, AV * weakrefs)
                     return SvREFCNT_inc(*seen);
                 clone = newSVsv(ref);
                 if (visible)
-                    CLONE_STORE(ref, clone);
+                    CLONE_STORE(ref, ref, clone);
                 return clone;
             default:
                 break;
@@ -1105,7 +1110,7 @@ sv_clone (SV * ref, HV* hseen, int depth, int rdepth, AV * weakrefs)
     */
 
   if ( visible && ref != clone )
-      CLONE_STORE(key,clone);
+      CLONE_STORE(key, ref, clone);
 
     /* If clone == ref (e.g. for PVLV, PVGV, PVCV types), we just
      * incremented the refcount — skip all internal cloning to avoid
