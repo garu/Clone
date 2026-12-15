@@ -34,8 +34,30 @@
 #define MAX_DEPTH 4000
 #endif
 
+/* Hold a reference on a source registered in hseen, so perl code run mid-clone
+ * cannot free it and recycle its address for another SV.  The references sit
+ * in an AV under the key "src" (shorter than any address key), freed with hseen. */
+static void
+clone_keep_source(HV *hseen, SV *src)
+{
+    SV **svp = hv_fetchs(hseen, "src", 0);
+    AV *kept;
+
+    if (svp)
+        kept = (AV *) *svp;
+    else {
+        kept = newAV();
+        if (!hv_stores(hseen, "src", (SV *) kept)) {
+            SvREFCNT_dec((SV *) kept);
+            croak("Can't store source list in seen hash (hseen)");
+        }
+    }
+    av_push(kept, SvREFCNT_inc_simple_NN(src));
+}
+
 #define CLONE_STORE(x,y)						\
 do {									\
+    clone_keep_source(hseen, (SV *) (x));				\
     if (!hv_store(hseen, CLONE_KEY(x), PTRSIZE, SvREFCNT_inc(y), 0)) {	\
 	SvREFCNT_dec(y); /* Restore the refcount */			\
 	croak("Can't store clone in seen hash (hseen)");		\

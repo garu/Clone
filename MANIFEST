@@ -52,6 +52,7 @@ t/38-magic-allowlist.t
 t/39-xs-ext-magic.t
 t/40-qr-lifetime.t
 t/41-shared-hash-utf8-keys.t
+t/43-recycled-address.t
 t/dclone.t
 t/dump.pl
 t/tied.pl
