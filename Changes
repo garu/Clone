@@ -18,6 +18,10 @@ Revision history for Perl module Clone
     the clone, as below the limit; it was copied once per slot,
     exhausting memory. Found by Anthropic's OSS Scanner
     (ANT-2026-P2R3NR4S)
+  - security: fix CVE-2026-151081 (GHSA-prqp-85pp-54mh): cloning a
+    threads::shared hash that refers back to itself no longer loops
+    until out of memory, and a shared hash reached by several paths is
+    cloned once. Found by Anthropic's OSS Scanner (ANT-2026-W1GFTX8R)
   - security: fix CVE-2026-151082 (GHSA-3p4v-3rw7-wxw6): a clone() that
     croaks part-way now weakens the weak references it already copied,
     so a partial copy held together by weak back-links is freed instead
