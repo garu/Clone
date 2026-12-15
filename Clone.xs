@@ -324,33 +324,73 @@ hv_store_cloned(HV *src, HV *dst, HV *hseen, int depth, int rdepth,
                 AV *weakrefs, clone_queue *q)
 {
     HE *next;
+    AV *pending = NULL;
+    I32 i;
     int recur = depth > 0 ? depth - 1 : -1;	/* see av_store_cloned */
 
     /* Pre-size the target hash to avoid incremental resizing */
     if (HvKEYS(src) > 0)
         hv_ksplit(dst, HvKEYS(src));
 
+    /* Pass 1 walks the source without running perl code beyond a tie's
+     * NEXTKEY: plain values are stored at once, and values whose clone
+     * may call out (FETCH, __WARN__) are deferred with an owned key. */
     hv_iterinit(src);
     while ((next = hv_iternext(src))) {
         I32 klen;
         char *kpv;
         SV *val = hv_iterval(src, next);
 
+        if (val && (SvROK(val) || SvMAGICAL(val) || SvTYPE(val) > SVt_PVMG)) {
+            if (!pending) {
+                ENTER;
+                pending = newAV();
+                SAVEFREESV(pending);	/* also released if a clone croaks */
+            }
+            /* A tie's key SV is the one its FETCH sees as $_[1]. */
+            av_push(pending, HeKLEN(next) == HEf_SVKEY
+                                 ? SvREFCNT_inc_simple_NN(HeKEY_sv(next))
+                                 : newSVhek(HeKEY_hek(next)));
+            av_push(pending, SvREFCNT_inc_simple_NN(val));
+            continue;
+        }
+
         val = q ? clone_elem(val, hseen, rdepth, weakrefs, q)
                 : sv_clone(val, hseen, recur, rdepth, weakrefs);
-
-        /* Read the key after the value: a tie's FETCH may rewrite it. */
-        kpv = hv_iterkey(next, &klen);
 
         /* hv_iterkey + HeHASH avoid a mortal SV per key.  A key read through
          * a tie is an SV (HEf_SVKEY) with no HEK flags or hash: HeUTF8 reads
          * its flag from that SV, and hash 0 makes hv_store compute one. */
+        kpv = hv_iterkey(next, &klen);
         if (HeUTF8(next))
             klen = -klen;
         TRACEME(("clone item %.*s\n", (int)(klen > 0 ? klen : -klen), kpv));
         hv_store(dst, kpv, klen, val,
                  HeKLEN(next) == HEf_SVKEY ? 0 : HeHASH(next));
     }
+
+    if (!pending)
+        return;
+
+    /* Pass 2 uses only the owned keys and values: a callout may free the
+     * source's entries or reset its iterator.  The key is read after the
+     * value is cloned, as a tie's FETCH may rewrite it. */
+    for (i = 0; i + 1 <= av_len(pending); i += 2) {
+        SV *keysv = AvARRAY(pending)[i];
+        SV **slot = AvARRAY(pending) + i + 1;
+        SV *val = *slot;
+
+        /* Release our hold while another owner keeps the value, so that
+         * sv_clone sees the reference count the source gave it. */
+        if (SvREFCNT(val) > 1) {
+            *slot = NULL;
+            SvREFCNT_dec(val);
+        }
+        val = q ? clone_elem(val, hseen, rdepth, weakrefs, q)
+                : sv_clone(val, hseen, recur, rdepth, weakrefs);
+        hv_store_ent(dst, keysv, val, 0);
+    }
+    LEAVE;
 }
 
 /* Fill every queued shell.  Tasks appended while draining are picked up
