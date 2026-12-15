@@ -5,9 +5,9 @@ Revision history for Perl module Clone
     perl-internal and XS extension magic to the clone, causing memory
     corruption (use-after-free, double free, out-of-bounds reads and
     writes) and binding clones of %ENV and %SIG to the process; the
-    magic fixes below are all part of it. Reported by Robert Rothenberg
-    (CPANSec); also found by Anthropic's OSS Scanner (ANT-2026-QPX775Q2,
-    ANT-2026-UVUG31XI)
+    magic fixes below are all part of it. Reported by CPANSec (the CPAN
+    Security Group); also found by Anthropic's OSS Scanner
+    (ANT-2026-QPX775Q2, ANT-2026-UVUG31XI)
   - security: fix CVE-2026-151076 (GHSA-36w8-2fp8-rfpw): heap over-read
     from hash keys read through a tie; see the encoding entry below.
     Found by Anthropic's OSS Scanner (ANT-2026-MMR9RRW9)
