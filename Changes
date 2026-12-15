@@ -3,9 +3,9 @@ Revision history for Perl module Clone
 0.53 (unreleased)
   - security: fix CVE-2026-151078 (GHSA-38q2-qch7-jfhq): a tied FETCH
     that freed data already cloned let new data reuse its address and
-    get the wrong clone, or one of another type; clone now keeps each
-    source it has seen alive until it returns. Found by Anthropic's
-    OSS Scanner (ANT-2026-NTEFA5H2)
+    get the wrong clone, or one of another type, or freed a container
+    clone was still walking; clone now keeps each source alive while
+    it needs it. Found by Anthropic's OSS Scanner (ANT-2026-NTEFA5H2)
 
 0.52 2026-12-14 atoomic
   - security: fix CVE-2026-149919 (GHSA-2xg3-wx6v-w2jp): clone copied

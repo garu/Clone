@@ -551,7 +551,7 @@ rv_clone_chain(SV * ref, HV* hseen, int rdepth, AV * weakrefs, clone_queue *q)
         SvREFCNT_dec(SvRV(new_rv));	/* drop the placeholder's undef  */
         SvRV_set(new_rv, result);	/* hands our reference to new_rv */
 
-        if (SvOBJECT(SvRV(rv)))
+        if (SvROK(rv) && SvOBJECT(SvRV(rv)))	/* a FETCH may have retargeted rv */
             sv_bless(new_rv, SvSTASH(SvRV(rv)));
         if (SvWEAKREF(rv))
             av_push(weakrefs, SvREFCNT_inc_simple_NN(new_rv));
@@ -1019,6 +1019,9 @@ sv_clone (SV * ref, HV* hseen, int depth, int rdepth, AV * weakrefs)
    * between unwinds this scope along with every enclosing one. */
   ENTER;
   SAVEFREESV(clone);
+  /* Hold the source too: perl code run while its sub-graph is cloned (a
+   * tied FETCH) may drop the last other reference to it. */
+  SAVEFREESV(SvREFCNT_inc_simple_NN(ref));
 
     /* 1: TIED / MAGIC */
   if (SvMAGICAL(ref))
@@ -1075,19 +1078,30 @@ sv_clone (SV * ref, HV* hseen, int depth, int rdepth, AV * weakrefs)
          * unwinding from a croak inside the recursion would decrement
          * the source's referent a second time. */
         SV *old_referent = SvRV(clone);
+        /* Read the source referent's blessing and the weak flag now: perl
+         * code run while the referent is cloned may retarget or clear ref,
+         * freeing that referent.  The savestack holds the stash meanwhile. */
+        SV *referent = SvRV(ref);
+        HV *stash = SvOBJECT(referent) ? SvSTASH(referent) : NULL;
+        int weak = SvWEAKREF(ref) ? 1 : 0;
+#if PERL_VERSION >= 38
+        int is_pvobj = SvTYPE(referent) == SVt_PVOBJ;
+#endif
+        if (stash)
+            SAVEFREESV(SvREFCNT_inc_simple_NN((SV *) stash));
         TRACEME(("clone = 0x%" UVxf "(%d)\n", PTR2UV(clone), SvREFCNT(clone)));
         SvROK_off(clone);
         SvRV_set(clone, NULL);
         SvREFCNT_dec(old_referent);
-        SvRV_set(clone, sv_clone (SvRV(ref), hseen, depth, rdepth, weakrefs)); /* Clone the referent */
+        SvRV_set(clone, sv_clone (referent, hseen, depth, rdepth, weakrefs)); /* Clone the referent */
         SvROK_on(clone);
-        if (SvOBJECT(SvRV(ref)))
+        if (stash)
         {
 #if PERL_VERSION >= 38
             /* sv_bless rejects class stashes (Perl 5.38+): set directly */
-            if (SvTYPE(SvRV(ref)) == SVt_PVOBJ) {
+            if (is_pvobj) {
                 SV * const robj = SvRV(clone);
-                HV * const stash = (HV *)SvREFCNT_inc(SvSTASH(SvRV(ref)));
+                SvREFCNT_inc_simple_void_NN((SV *) stash);
                 /* The referent may come from the hseen cache already
                  * blessed (same instance in several slots).  Release the
                  * stash it holds first, exactly as sv_bless does, or the
@@ -1098,9 +1112,9 @@ sv_clone (SV * ref, HV* hseen, int depth, int rdepth, AV * weakrefs)
                 SvSTASH_set(robj, stash);
             } else
 #endif
-            sv_bless (clone, SvSTASH (SvRV (ref)));
+            sv_bless (clone, stash);
         }
-        if (SvWEAKREF(ref)) {
+        if (weak) {
             /* Defer weakening until after the entire clone graph is built.
              * sv_rvweaken decrements the referent's refcount, which can
              * destroy it if no other strong references exist yet.
