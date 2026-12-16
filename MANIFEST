@@ -58,6 +58,7 @@ t/44-hash-changed-by-fetch.t
 t/45-deep-aliases.t
 t/46-croak-weakref.t
 t/47-threads-shared-identity.t
+t/48-untie-during-clone.t
 t/dclone.t
 t/dump.pl
 t/tied.pl

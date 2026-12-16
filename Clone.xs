@@ -741,6 +741,18 @@ rv_clone_iterative(SV * ref, HV* hseen, int rdepth, AV * weakrefs)
     return result;
 }
 
+/* True while mg is still in the magic list of sv. */
+static int
+has_magic(SV *sv, MAGIC *mg)
+{
+    MAGIC *m;
+
+    for (m = SvMAGIC(sv); m; m = m->mg_moremagic)
+        if (m == mg)
+            return 1;
+    return 0;
+}
+
 /* Copy the allowlisted magic entries of ref onto clone.  Returns the
  * number of tie-magic entries copied: the caller then skips element
  * iteration, as a tied container's data lives behind its tie. */
@@ -754,6 +766,9 @@ clone_magic(SV * ref, SV * clone, HV* hseen, int rdepth, AV * weakrefs)
     {
       SV *obj = (SV *) NULL;
       int obj_cloned = 0;
+      int is_tie = 0;
+      const char mg_type = mg->mg_type;
+      const SSize_t mg_len = mg->mg_len;
       TRACEME(("magic type: %c\n", mg->mg_type));
 
       /* Allowlist: copy only magic whose obj/ptr/len are plain data.
@@ -815,11 +830,19 @@ clone_magic(SV * ref, SV * clone, HV* hseen, int rdepth, AV * weakrefs)
                * The data will be read through the tie during hv_clone/av_clone. */
               if (is_threads_shared_tie(mg->mg_obj))
                 continue;
-              magic_ref++;
+              is_tie = 1;
               /* fall through */
             default:
               obj = sv_clone(mg->mg_obj, hseen, -1, rdepth, weakrefs);
               obj_cloned = 1;
+              /* Perl code run by that clone (a tied FETCH) may have removed
+               * magic from ref (untie), which frees mg: stop if it is gone
+               * or was replaced. */
+              if (!has_magic(ref, mg) || mg->mg_type != mg_type
+                  || mg->mg_ptr != mg_ptr || mg->mg_len != mg_len) {
+                SvREFCNT_dec(obj);
+                return magic_ref;
+              }
           }
         } else {
           TRACEME(("magic object for type %c in NULL\n", mg->mg_type));
@@ -832,6 +855,7 @@ clone_magic(SV * ref, SV * clone, HV* hseen, int rdepth, AV * weakrefs)
                  mg->mg_type,
                  mg_ptr,
                  mg->mg_len);
+        magic_ref += is_tie;
 
         /* Release the sv_clone() reference only if sv_magic() took its
          * own: it stores a self-referential obj unreferenced. */

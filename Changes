@@ -38,6 +38,9 @@ Revision history for Perl module Clone
     croaks part-way now weakens the weak references it already copied,
     so a partial copy held together by weak back-links is freed instead
     of leaking. Found by Anthropic's OSS Scanner (ANT-2026-WPQ4Z62F)
+  - security: fix a use-after-free when a tied FETCH, run while the tie
+    of a variable is cloned, unties that variable; clone stops copying
+    the freed tie and returns a plain copy
 
 0.52 2026-12-14 atoomic
   - security: fix CVE-2026-149919 (GHSA-2xg3-wx6v-w2jp): clone copied
