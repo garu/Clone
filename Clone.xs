@@ -890,9 +890,12 @@ sv_clone (SV * ref, HV* hseen, int depth, int rdepth, AV * weakrefs)
     if (!ref)
         return NULL;
 
-    val = shared_value(ref);
-    if (val != ref)
-        return shared_elem_clone(ref, val, hseen, depth, rdepth, weakrefs, NULL);
+    if (SvMAGICAL(ref)) {
+        val = shared_value(ref);
+        if (val != ref)
+            return shared_elem_clone(ref, val, hseen, depth, rdepth,
+                                     weakrefs, NULL);
+    }
 
     rdepth++;
 
@@ -988,7 +991,7 @@ sv_clone (SV * ref, HV* hseen, int depth, int rdepth, AV * weakrefs)
    * check below replaces that with a targeted condition. */
   visible = (SvREFCNT(ref) > 1) || SvMAGICAL(ref)
           || (SvTYPE(ref) == SVt_PVHV && SvOOK(ref));
-  key = seen_key(ref);
+  key = SvMAGICAL(ref) ? seen_key(ref) : ref;
 
   TRACEME(("ref = 0x%" UVxf "(%d)\n", PTR2UV(ref), SvREFCNT(ref)));
 
