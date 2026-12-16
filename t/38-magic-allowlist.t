@@ -46,6 +46,10 @@ sub run_child {
 
 # collxfrm ('o'): the locale collation cache is not copied.
 SKIP: {
+    # setlocale(LC_COLLATE) crashes on a perl built without that category.
+    skip 'perl built with -DNO_LOCALE_COLLATE', 3
+        if $Config{ccflags} =~ /-DNO_LOCALE_COLLATE\b/;
+
     my $ok = eval {
         require POSIX;
         for my $l (qw(en_US.UTF-8 en_US.utf8 C.UTF-8 en_GB.UTF-8)) {
