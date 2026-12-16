@@ -1,6 +1,6 @@
 Revision history for Perl module Clone
 
-0.53 (unreleased)
+0.53 2026-12-15 atoomic
   - security: fix CVE-2026-151077 (GHSA-q3r2-g229-9gcc): a hash, array
     or object held in a threads::shared array, or a shared element
     passed to clone() directly, is cloned instead of aliased to the
